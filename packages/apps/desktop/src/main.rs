@@ -7,6 +7,8 @@ fn main() -> iced::Result {
         .theme(|_: &app::App| iced::Theme::CatppuccinMacchiato)
         .window(iced::window::Settings {
             size: iced::Size::new(1100.0, 760.0),
+            // 自绘标题栏（aa_ui_iced::TitleBar）需要 CSD。
+            decorations: false,
             ..Default::default()
         })
         .run()

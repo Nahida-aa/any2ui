@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use aa_theme_iced::Theme;
-use aa_ui_iced::{Button, Scrollable, Toast, toast_layer};
+use aa_ui_iced::{Button, Scrollable, Toast, WindowControl, toast_layer};
 use any2ui_contracts::{ProviderConfig, ProviderId, ProviderStatus, ToolInfo, ToolResult};
 use any2ui_providers::{ProviderRuntime, connect};
 use any2ui_storage::{ProviderCatalog, Store};
-use iced::widget::{Widget, button, column, container, row, rule, space, stack, text, text_input};
-use iced::{Element, Length, Task};
+use iced::widget::{Widget, button, column, container, row, rule, stack, text, text_input};
+use iced::{Element, Length, Task, window};
 use serde_json::Value;
 
 use crate::add_dialog;
@@ -47,7 +47,20 @@ pub enum Message {
     ToolCalled(Result<ToolResult, String>),
     DismissToast,
     CopyToast(String),
+    DragWindow,
+    ToggleMaximize,
+    WindowControl(WindowControl),
     Noop,
+}
+
+/// iced 没有「主窗口」常量：窗口动作都要 id，异步问一次再串上。
+fn window_task<T: Send + 'static>(
+    action: impl Fn(window::Id) -> Task<T> + Send + 'static,
+) -> Task<T> {
+    window::latest().then(move |id| match id {
+        Some(id) => action(id),
+        None => Task::none(),
+    })
 }
 
 async fn bootstrap(id: ProviderId, config: ProviderConfig) -> Result<ProviderRuntime, String> {
@@ -223,6 +236,13 @@ impl App {
                 self.toast = None;
                 Task::none()
             }
+            Message::DragWindow => window_task(window::drag),
+            Message::ToggleMaximize => window_task(window::toggle_maximize),
+            Message::WindowControl(control) => window_task(move |id| match control {
+                WindowControl::Minimize => window::minimize(id, true),
+                WindowControl::Maximize => window::toggle_maximize(id),
+                WindowControl::Close => window::close(id),
+            }),
             Message::Noop => Task::none(),
             Message::CopyToast(value) => iced::clipboard::write(value).map(|_| Message::Noop),
         }
@@ -289,17 +309,23 @@ impl App {
     pub fn view(&self) -> Element<'_, Message> {
         let colors = self.theme.colors();
 
-        let header = row![
-            text("any2ui").size(20).color(colors.text).boxed(),
-            text("统一的工具面板 · 提供商 / MCP / justfile")
-                .size(12)
-                .color(colors.text_muted)
-                .boxed(),
-            space::horizontal().boxed(),
-            Button::new("添加提供商", Some(Message::OpenAddDialog)).into_element(&self.theme),
-        ]
-        .spacing(12)
-        .padding([10, 14]);
+        // aa-stack 的平台标题栏：可拖拽、双击最大化、自绘窗口按钮。
+        let header = aa_ui_iced::TitleBar::new(&self.theme)
+            .window_controls(true)
+            .left(text("any2ui").size(13).color(colors.text).boxed())
+            .center(
+                text("统一的工具面板 · MCP / justfile")
+                    .size(12)
+                    .color(colors.text_muted)
+                    .boxed(),
+            )
+            .right(
+                Button::new("添加提供商", Some(Message::OpenAddDialog)).into_element(&self.theme),
+            )
+            .on_drag(Message::DragWindow)
+            .on_double_click(Message::ToggleMaximize)
+            .on_window_control(Message::WindowControl)
+            .into_element();
 
         let body = row![
             container(self.sidebar_view())
