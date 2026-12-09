@@ -12,7 +12,7 @@ run:
 
 # 全量测试（含 MCP / justfile 端到端）
 test:
-    cargo test
+    cargo test --workspace
 
 # 格式化
 fmt:
