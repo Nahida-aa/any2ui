@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = [
+    "packages/contracts",
+    "packages/storage",
+    "packages/providers",
+    "packages/apps/desktop",
+]
+default-members = ["packages/apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+# 与 aa-stack / aacode 锁同一个 iced rev，保证 Element / Theme 类型互通。
+iced = { git = "ssh://git@github.com/iced-rs/iced.git", rev = "98bd48fe0", features = ["advanced", "tokio", "image", "svg"] }
+aa_theme_iced = { path = "/home/aa/repos/lib_ls/aa-stack/packages/theme/aa_theme_iced" }
+aa_ui_iced = { path = "/home/aa/repos/lib_ls/aa-stack/packages/ui/aa_ui_iced" }
+
+any2ui_contracts = { path = "packages/contracts" }
+any2ui_storage = { path = "packages/storage" }
+any2ui_providers = { path = "packages/providers" }
+
+async-trait = "0.1"
+dirs = "6"
+rfd = "0.16"
+# server / transport-io / macros 只给 providers 的诊断用 fake server 与集成测试用。
+rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-child-process", "server", "transport-io", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util"] }

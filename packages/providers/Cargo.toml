@@ -1,0 +1,15 @@
+[package]
+name = "any2ui_providers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+any2ui_contracts.workspace = true
+async-trait.workspace = true
+rmcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

@@ -1,0 +1,12 @@
+# 构建项目
+build:
+    @echo building
+
+# 打招呼
+# 可选参数: who, extra
+greet who="world" +extra="":
+    @echo hello {{who}} {{extra}}
+
+# 必填参数
+required target:
+    @echo target={{target}}
