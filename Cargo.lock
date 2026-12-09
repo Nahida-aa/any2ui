@@ -154,7 +154,6 @@ dependencies = [
  "iced",
  "rfd",
  "serde_json",
- "workspace",
 ]
 
 [[package]]
@@ -5535,16 +5534,6 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
-]
-
-[[package]]
-name = "workspace"
-version = "0.1.0"
-dependencies = [
- "aa_icons",
- "aa_theme_iced",
- "aa_ui_iced",
- "iced",
 ]
 
 [[package]]

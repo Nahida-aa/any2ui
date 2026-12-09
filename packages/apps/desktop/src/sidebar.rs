@@ -4,12 +4,12 @@
 use aa_icons::IconName;
 use aa_theme_iced::Theme as AppTheme;
 use aa_ui_iced::{
-    Divider, IconButton, IconButtonStyle, IconSize, Scrollable, WindowButtonLayout, WindowControl,
+    Divider, IconButton, IconButtonStyle, IconSize, Scrollable, Sidebar, WindowButtonLayout,
+    WindowControl,
 };
 use any2ui_contracts::ProviderId;
 use iced::Element;
 use iced::widget::{Widget, button, column, row, text};
-use workspace_shell::Sidebar;
 
 use crate::sidebar_header;
 

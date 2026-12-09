@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use aa_icons::IconName;
 use aa_theme_iced::Theme;
 use aa_ui_iced::{
-    Button, IconButton, IconSize, Scrollable, Toast, WindowButtonLayout, WindowControl, toast_layer,
+    Button, IconButton, IconSize, MultiWorkspace, Scrollable, SidebarSide, Toast,
+    WindowButtonLayout, WindowControl, toast_layer,
 };
 use any2ui_contracts::{ProviderConfig, ProviderId, ProviderStatus, ToolInfo, ToolResult};
 use any2ui_providers::{ProviderRuntime, connect};
@@ -15,7 +16,6 @@ use any2ui_storage::{ProviderCatalog, Store};
 use iced::widget::{Space, Widget, button, column, container, row, rule, stack, text, text_input};
 use iced::{Element, Length, Subscription, Task, window};
 use serde_json::Value;
-use workspace_shell::{MultiWorkspace, SidebarSide};
 
 use crate::{add_dialog, chrome, sidebar};
 

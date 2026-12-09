@@ -1,9 +1,9 @@
 //! 窗口壳事件（对齐 aacode）：侧边栏 resize 靠全局指针事件驱动，
 //! 透明手柄叠在 Stack 上，不占布局空间。
 
+use aa_ui_iced::{SIDEBAR_RESIZE_HANDLE_SIZE, SidebarSide};
 use iced::widget::{Space, Widget, container, mouse_area, row, stack};
 use iced::{Element, Length, Point, Size, Task, window};
-use workspace_shell::{SIDEBAR_RESIZE_HANDLE_SIZE, SidebarSide};
 
 #[derive(Debug, Default)]
 pub struct State {

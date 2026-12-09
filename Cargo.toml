@@ -20,8 +20,6 @@ iced = { git = "ssh://git@github.com/iced-rs/iced.git", rev = "98bd48fe0", featu
 aa_theme_iced = { path = "/home/aa/repos/lib_ls/aa-stack/packages/theme/aa_theme_iced" }
 aa_ui_iced = { path = "/home/aa/repos/lib_ls/aa-stack/packages/ui/aa_ui_iced" }
 aa_icons = { path = "/home/aa/repos/lib_ls/aa-stack/packages/ui/icons" }
-# aacode 自绘的窗口壳：侧边栏开合/宽度状态与 resize 机制（只依赖 aa-stack + iced）。
-workspace_shell = { package = "workspace", path = "/home/aa/repos/ide_ls/aacode/packages/workspace" }
 
 any2ui_contracts = { path = "packages/contracts" }
 any2ui_storage = { path = "packages/storage" }
