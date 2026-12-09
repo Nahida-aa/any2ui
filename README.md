@@ -25,6 +25,15 @@ justfile 天然可以看成「本地 MCP」：recipe 名 = 工具名，doc 注�
 - `packages/providers`：`Provider` trait + MCP/justfile 实现 + 测试用 fake MCP server
 - `packages/apps/desktop`：Iced 应用（侧边栏、添加弹窗、工具列表、原始 JSON 调用）
 
+## 左侧边栏（aacode 同款）
+
+直接复用 aacode 的 `workspace` crate 作为窗口壳：
+
+- 开合是 `MultiWorkspace` 里独立的 bool 状态，宽度归侧栏组件自己 clamp（200–480）；
+- 主区是侧栏的兄弟节点，标题栏只属于主区（Zed 的 `[sidebar, workspace]` 结构）；
+- 拖拽 resize 用叠在 `Stack` 上的透明 6px 手柄 + 全局指针事件（`chrome` 模块），双击重置宽度；
+- 侧栏关闭时，标题栏左侧显示展开按钮；打开时由侧栏 header 接管，**加号（添加提供商）放在 header 右侧**，同时 `TitleBar` 隐藏左侧窗口按钮让位。
+
 ## 运行
 
 ```sh

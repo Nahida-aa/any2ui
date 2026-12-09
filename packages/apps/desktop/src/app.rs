@@ -1,18 +1,23 @@
-//! 应用状态机：App 持有配置目录与运行时连接，Message 按模块分组，update 只做转发/编排。
+//! 应用状态机：窗口壳（侧边栏开合/宽度）由 aacode 同款 `MultiWorkspace` 管，
+//! App 只编排配置、连接与模块消息。
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use aa_icons::IconName;
 use aa_theme_iced::Theme;
-use aa_ui_iced::{Button, Scrollable, Toast, WindowControl, toast_layer};
+use aa_ui_iced::{
+    Button, IconButton, IconSize, Scrollable, Toast, WindowButtonLayout, WindowControl, toast_layer,
+};
 use any2ui_contracts::{ProviderConfig, ProviderId, ProviderStatus, ToolInfo, ToolResult};
 use any2ui_providers::{ProviderRuntime, connect};
 use any2ui_storage::{ProviderCatalog, Store};
-use iced::widget::{Widget, button, column, container, row, rule, stack, text, text_input};
-use iced::{Element, Length, Task, window};
+use iced::widget::{Space, Widget, button, column, container, row, rule, stack, text, text_input};
+use iced::{Element, Length, Subscription, Task, window};
 use serde_json::Value;
+use workspace_shell::{MultiWorkspace, SidebarSide};
 
-use crate::add_dialog;
+use crate::{add_dialog, chrome, sidebar};
 
 #[derive(Clone)]
 struct CallState {
@@ -27,6 +32,9 @@ pub struct App {
     runtimes: BTreeMap<ProviderId, ProviderRuntime>,
     statuses: BTreeMap<ProviderId, ProviderStatus>,
     selected: Option<ProviderId>,
+    workspace: MultiWorkspace<sidebar::ProviderSidebar, sidebar::EmptySidebar>,
+    chrome: chrome::State,
+    button_layout: WindowButtonLayout,
     add_dialog: Option<add_dialog::State>,
     call: Option<CallState>,
     toast: Option<Toast<Message>>,
@@ -35,33 +43,26 @@ pub struct App {
 
 #[derive(Clone)]
 pub enum Message {
-    OpenAddDialog,
+    Chrome(chrome::Message),
+    Sidebar(sidebar::Message),
+    DragWindow,
+    DragWindowReady(Option<window::Id>),
+    ToggleMaximize,
+    WindowControl(WindowControl),
     AddDialog(add_dialog::Message),
     ProviderReady(ProviderId, Result<ProviderRuntime, String>),
-    Select(ProviderId),
     Reconnect(ProviderId),
-    Remove(ProviderId),
     SelectTool(String),
     ArgsChanged(String),
     CallTool,
     ToolCalled(Result<ToolResult, String>),
     DismissToast,
     CopyToast(String),
-    DragWindow,
-    ToggleMaximize,
-    WindowControl(WindowControl),
     Noop,
 }
 
-/// iced 没有「主窗口」常量：窗口动作都要 id，异步问一次再串上。
-fn window_task<T: Send + 'static>(
-    action: impl Fn(window::Id) -> Task<T> + Send + 'static,
-) -> Task<T> {
-    window::latest().then(move |id| match id {
-        Some(id) => action(id),
-        None => Task::none(),
-    })
-}
+const MAP_SIDEBAR_CONTROL: fn(WindowControl) -> sidebar::Message =
+    |control| sidebar::Message::WindowControl(control);
 
 async fn bootstrap(id: ProviderId, config: ProviderConfig) -> Result<ProviderRuntime, String> {
     let provider = connect(id.clone(), config.clone())
@@ -104,6 +105,12 @@ impl App {
                 runtimes: BTreeMap::new(),
                 statuses,
                 selected,
+                workspace: MultiWorkspace::new(
+                    sidebar::ProviderSidebar::default(),
+                    sidebar::EmptySidebar,
+                ),
+                chrome: chrome::State::default(),
+                button_layout: WindowButtonLayout::read_from_system(),
                 add_dialog: None,
                 call: None,
                 toast: None,
@@ -113,12 +120,25 @@ impl App {
         )
     }
 
+    pub fn subscription(_: &Self) -> Subscription<Message> {
+        chrome::subscription()
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::OpenAddDialog => {
-                self.add_dialog = Some(add_dialog::State::default());
+            Message::Chrome(message) => self.update_chrome(message),
+            Message::Sidebar(message) => self.update_sidebar(message),
+            Message::DragWindow => window::latest().map(Message::DragWindowReady),
+            Message::DragWindowReady(id) => {
+                self.chrome.pending_drag = id;
                 Task::none()
             }
+            Message::ToggleMaximize => chrome::window_task(window::toggle_maximize),
+            Message::WindowControl(control) => chrome::window_task(move |id| match control {
+                WindowControl::Minimize => window::minimize(id, true),
+                WindowControl::Maximize => window::toggle_maximize(id),
+                WindowControl::Close => window::close(id),
+            }),
             Message::AddDialog(message) => self.update_add_dialog(message),
             Message::ProviderReady(id, result) => {
                 match result {
@@ -139,36 +159,7 @@ impl App {
                 }
                 Task::none()
             }
-            Message::Select(id) => {
-                self.selected = Some(id);
-                self.call = None;
-                Task::none()
-            }
-            Message::Reconnect(id) => {
-                let Some(config) = self.catalog.providers.get(&id).cloned() else {
-                    return Task::none();
-                };
-                self.statuses.insert(id.clone(), ProviderStatus::Connecting);
-                self.runtimes.remove(&id);
-                self.call = None;
-                let id_for_msg = id.clone();
-                Task::perform(bootstrap(id, config), move |result| {
-                    Message::ProviderReady(id_for_msg.clone(), result)
-                })
-            }
-            Message::Remove(id) => {
-                self.catalog.remove(&id);
-                self.runtimes.remove(&id);
-                self.statuses.remove(&id);
-                if self.selected.as_ref() == Some(&id) {
-                    self.selected = self.catalog.providers.keys().next().cloned();
-                    self.call = None;
-                }
-                if let Err(error) = self.persist() {
-                    self.toast = Some(Toast::error(error));
-                }
-                Task::none()
-            }
+            Message::Reconnect(id) => self.reconnect_provider(id),
             Message::SelectTool(tool) => {
                 let args = self
                     .selected
@@ -236,16 +227,100 @@ impl App {
                 self.toast = None;
                 Task::none()
             }
-            Message::DragWindow => window_task(window::drag),
-            Message::ToggleMaximize => window_task(window::toggle_maximize),
-            Message::WindowControl(control) => window_task(move |id| match control {
-                WindowControl::Minimize => window::minimize(id, true),
-                WindowControl::Maximize => window::toggle_maximize(id),
-                WindowControl::Close => window::close(id),
-            }),
-            Message::Noop => Task::none(),
             Message::CopyToast(value) => iced::clipboard::write(value).map(|_| Message::Noop),
+            Message::Noop => Task::none(),
         }
+    }
+
+    fn update_chrome(&mut self, message: chrome::Message) -> Task<Message> {
+        use chrome::Message as M;
+        match message {
+            M::ToggleSidebar(side) => {
+                self.workspace.toggle(side);
+                Task::none()
+            }
+            M::SidebarResizeStart(side) => {
+                self.chrome.resizing_sidebar = Some(side);
+                Task::none()
+            }
+            M::SidebarResetWidth(side) => {
+                self.workspace.set_sidebar_width(side, None);
+                self.chrome.resizing_sidebar = None;
+                Task::none()
+            }
+            M::CursorMoved(position, id) => {
+                self.chrome.last_cursor = Some(position);
+                if let Some(drag_window) = self.chrome.pending_drag.take() {
+                    return window::drag(drag_window);
+                }
+                if let Some(side) = self.chrome.resizing_sidebar {
+                    let width = match side {
+                        SidebarSide::Left => position.x,
+                        SidebarSide::Right => self.chrome.viewport.width - position.x,
+                    };
+                    self.workspace.set_sidebar_width(side, Some(width));
+                }
+                let _ = id;
+                Task::none()
+            }
+            M::MouseUp => {
+                self.chrome.resizing_sidebar = None;
+                self.chrome.pending_drag = None;
+                Task::none()
+            }
+            M::Resized(size) => {
+                self.chrome.viewport = size;
+                Task::none()
+            }
+        }
+    }
+
+    fn update_sidebar(&mut self, message: sidebar::Message) -> Task<Message> {
+        use sidebar::Message as S;
+        match message {
+            S::Toggle => self.update_chrome(chrome::Message::ToggleSidebar(SidebarSide::Left)),
+            S::AddProvider => {
+                self.add_dialog = Some(add_dialog::State::default());
+                Task::none()
+            }
+            S::Select(id) => self.select_provider(id),
+            S::Remove(id) => self.remove_provider(id),
+            S::DragWindow => Task::done(Message::DragWindow),
+            S::WindowControl(control) => self.update(Message::WindowControl(control)),
+        }
+    }
+
+    fn select_provider(&mut self, id: ProviderId) -> Task<Message> {
+        self.selected = Some(id);
+        self.call = None;
+        Task::none()
+    }
+
+    fn remove_provider(&mut self, id: ProviderId) -> Task<Message> {
+        self.catalog.remove(&id);
+        self.runtimes.remove(&id);
+        self.statuses.remove(&id);
+        if self.selected.as_ref() == Some(&id) {
+            self.selected = self.catalog.providers.keys().next().cloned();
+            self.call = None;
+        }
+        if let Err(error) = self.persist() {
+            self.toast = Some(Toast::error(error));
+        }
+        Task::none()
+    }
+
+    fn reconnect_provider(&mut self, id: ProviderId) -> Task<Message> {
+        let Some(config) = self.catalog.providers.get(&id).cloned() else {
+            return Task::none();
+        };
+        self.statuses.insert(id.clone(), ProviderStatus::Connecting);
+        self.runtimes.remove(&id);
+        self.call = None;
+        let id_for_msg = id.clone();
+        Task::perform(bootstrap(id, config), move |result| {
+            Message::ProviderReady(id_for_msg.clone(), result)
+        })
     }
 
     fn update_add_dialog(&mut self, message: add_dialog::Message) -> Task<Message> {
@@ -306,33 +381,72 @@ impl App {
         self.store.save(&self.catalog).map_err(|e| e.to_string())
     }
 
+    fn sidebar_entries(&self) -> Vec<sidebar::Entry> {
+        self.catalog
+            .providers
+            .iter()
+            .map(|(id, config)| sidebar::Entry {
+                id: id.clone(),
+                name: config.name().to_string(),
+                kind: config.kind().label().to_string(),
+                status: self
+                    .statuses
+                    .get(id)
+                    .map(ProviderStatus::label)
+                    .unwrap_or_else(|| ProviderStatus::Idle.label()),
+                selected: self.selected.as_ref() == Some(id),
+            })
+            .collect()
+    }
+
     pub fn view(&self) -> Element<'_, Message> {
         let colors = self.theme.colors();
 
-        // aa-stack 的平台标题栏：可拖拽、双击最大化、自绘窗口按钮。
-        let header = aa_ui_iced::TitleBar::new(&self.theme)
+        // 侧边栏关闭时，切换按钮回到标题栏；打开时由 sidebar header 画。
+        let mut left_slots: Vec<Element<'_, Message>> = Vec::new();
+        if !self.workspace.is_open(SidebarSide::Left) {
+            left_slots.push(
+                IconButton::new(
+                    IconName::ThreadsSidebarLeftClosed,
+                    Some(Message::Chrome(chrome::Message::ToggleSidebar(
+                        SidebarSide::Left,
+                    ))),
+                )
+                .icon_size(IconSize::Small)
+                .into_element(&self.theme),
+            );
+            left_slots.push(Space::new().width(4.0).boxed());
+        }
+        left_slots.push(text("any2ui").size(13).color(colors.text).boxed());
+
+        let mut title_bar = aa_ui_iced::TitleBar::new(&self.theme)
             .window_controls(true)
-            .left(text("any2ui").size(13).color(colors.text).boxed())
-            .center(
-                text("统一的工具面板 · MCP / justfile")
-                    .size(12)
-                    .color(colors.text_muted)
-                    .boxed(),
-            )
-            .right(
-                Button::new("添加提供商", Some(Message::OpenAddDialog)).into_element(&self.theme),
-            )
+            .hide_left_controls(self.workspace.is_open(SidebarSide::Left))
+            .button_layout(self.button_layout)
             .on_drag(Message::DragWindow)
             .on_double_click(Message::ToggleMaximize)
-            .on_window_control(Message::WindowControl)
-            .into_element();
+            .on_window_control(Message::WindowControl);
+        for slot in left_slots {
+            title_bar = title_bar.left(slot);
+        }
+        let title_bar = title_bar.into_element();
 
-        let body = row![
-            container(self.sidebar_view())
-                .width(260)
-                .height(Length::Fill)
-                .padding(10),
-            rule::vertical(1)
+        let entries = self.sidebar_entries();
+        let sidebars = self.workspace.sidebar_views(
+            &entries,
+            &(),
+            &self.theme,
+            &self.button_layout,
+            Message::Sidebar,
+            |_| Message::Noop,
+            Some(&MAP_SIDEBAR_CONTROL),
+            None,
+            false,
+        );
+
+        let main = column![
+            title_bar,
+            rule::horizontal(1)
                 .style(move |_| iced::widget::rule::Style {
                     color: colors.border,
                     radius: 0.into(),
@@ -346,20 +460,22 @@ impl App {
                 .padding(16),
         ];
 
-        let base = column![
-            header,
-            rule::horizontal(1)
-                .style(move |_| iced::widget::rule::Style {
-                    color: colors.border,
-                    radius: 0.into(),
-                    fill_mode: iced::widget::rule::FillMode::Full,
-                    snap: true,
-                })
-                .boxed(),
-            body,
-        ];
+        let mut base = row![].height(Length::Fill);
+        if let Some(left) = sidebars.left {
+            base = base.push(left);
+        }
+        base = base.push(main.boxed());
 
         let mut layers: Vec<Element<'_, Message>> = vec![base.boxed()];
+        layers.push(
+            chrome::view_handles(
+                self.workspace.sidebar_width(SidebarSide::Left),
+                self.workspace.is_open(SidebarSide::Left),
+                |side| Message::Chrome(chrome::Message::SidebarResizeStart(side)),
+                |side| Message::Chrome(chrome::Message::SidebarResetWidth(side)),
+            )
+            .boxed(),
+        );
         if let Some(dialog) = &self.add_dialog {
             layers.push(
                 add_dialog::view(dialog, &self.theme)
@@ -381,70 +497,16 @@ impl App {
         stack(layers).boxed()
     }
 
-    fn sidebar_view(&self) -> Element<'_, Message> {
-        let colors = self.theme.colors();
-        let mut rows: Vec<Element<'_, Message>> = Vec::new();
-
-        if self.catalog.providers.is_empty() {
-            rows.push(
-                text("还没有提供商，点右上角添加")
-                    .size(12)
-                    .color(colors.text_muted)
-                    .boxed(),
-            );
-        }
-
-        for (id, config) in &self.catalog.providers {
-            let selected = self.selected.as_ref() == Some(id);
-            let status = self
-                .statuses
-                .get(id)
-                .map(ProviderStatus::label)
-                .unwrap_or_else(|| ProviderStatus::Idle.label());
-            rows.push(
-                row![
-                    button(
-                        column![
-                            text(config.name()).size(14).color(if selected {
-                                colors.text_accent
-                            } else {
-                                colors.text
-                            }),
-                            text(format!("{} · {}", config.kind().label(), status))
-                                .size(11)
-                                .color(colors.text_muted),
-                        ]
-                        .spacing(2)
-                    )
-                    .on_press(Message::Select(id.clone()))
-                    .width(Length::Fill)
-                    .padding([8, 10]),
-                    button(text("×").size(14).color(colors.text_muted))
-                        .on_press(Message::Remove(id.clone()))
-                        .padding([6, 10]),
-                ]
-                .spacing(2)
-                .boxed(),
-            );
-        }
-
-        Scrollable::new(column(rows).boxed())
-            .into_element(&self.theme)
-            .boxed()
-    }
-
     fn main_view(&self) -> Element<'_, Message> {
         let colors = self.theme.colors();
         let Some(id) = &self.selected else {
             return container(
                 column![
                     text("欢迎使用 any2ui").size(22).color(colors.text).boxed(),
-                    text("添加 MCP server 或 justfile，所有工具会集中在这里，供人直接操作。")
+                    text("打开左侧栏，点 + 添加 MCP server 或 justfile；工具会集中在这里，供人直接操作。")
                         .size(13)
                         .color(colors.text_muted)
                         .boxed(),
-                    Button::new("添加第一个提供商", Some(Message::OpenAddDialog))
-                        .into_element(&self.theme),
                 ]
                 .spacing(12),
             )
