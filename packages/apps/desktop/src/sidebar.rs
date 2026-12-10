@@ -52,6 +52,8 @@ impl Default for ProviderSidebar {
     }
 }
 
+/// `map_window_control` 为 `None` 时不画窗口按钮组（全屏/无按钮布局），
+/// `Some` 时由父级提供组件消息到应用消息的映射，侧栏不感知宿主 Message 类型。
 pub fn view<'a>(
     _state: &'a ProviderSidebar,
     entries: &[Entry],
@@ -79,8 +81,8 @@ pub fn view<'a>(
         map_window_control,
         leading,
         trailing,
-        Message::DragWindow,
-        Message::WindowControl(WindowControl::Maximize),
+        || Message::DragWindow,
+        || Message::WindowControl(WindowControl::Maximize),
     );
 
     let header_rule = Divider::horizontal()
