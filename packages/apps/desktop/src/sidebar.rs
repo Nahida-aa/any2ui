@@ -8,8 +8,8 @@ use aa_ui_iced::{
     WindowControl,
 };
 use any2ui_contracts::ProviderId;
-use iced::Element;
-use iced::widget::{Widget, button, column, row, text};
+use iced::widget::{Widget, button, column, container, row, text};
+use iced::{Element, Length};
 
 use crate::sidebar_header;
 
@@ -125,7 +125,22 @@ pub fn view<'a>(
 
     let body = Scrollable::new(column(rows).boxed()).into_element(theme);
 
-    column![header, header_rule, body].spacing(0).boxed()
+    // 侧栏占满窗口全高（含 header），背景贯穿；默认与标题栏同色，
+    // 让侧栏 header 和主区标题栏看起来是一条连续的顶栏。
+    // 靠主区一侧画 1px 竖线（Zed `border_r_1`）；iced 的 Border 四面同宽，
+    // 所以用 Divider 当兄弟节点。resize 手柄是 Stack overlay、不占布局（见 chrome.rs）。
+    let panel = container(column![header, header_rule, body].spacing(0))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(colors.title_bar_background.into()),
+            ..container::Style::default()
+        });
+    let separator = Divider::vertical()
+        .color(colors.border)
+        .into_element::<Message>(theme);
+
+    row![panel, separator].boxed()
 }
 
 impl Sidebar for ProviderSidebar {
