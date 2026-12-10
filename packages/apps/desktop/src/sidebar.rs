@@ -81,8 +81,10 @@ pub fn view<'a>(
         map_window_control,
         leading,
         trailing,
-        || Message::DragWindow,
-        || Message::WindowControl(WindowControl::Maximize),
+        // sidebar::view 就地决定拖拽/双击的消息，不再由 app.rs 层层传入。
+        // WindowControl::Maximize 在 App::update 里映射为 toggle_maximize（切换，非单向）。
+        Message::DragWindow,
+        Message::WindowControl(WindowControl::Maximize),
     );
 
     let header_rule = Divider::horizontal()

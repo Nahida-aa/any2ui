@@ -15,14 +15,17 @@ const CONTROL_INNER_PADDING: f32 = 8.0;
 ///   `controls_group_with_padding` 同样会返回 `None`。
 /// - `Some` 是父级注入的「组件消息 → 应用消息」翻译函数，避免侧栏
 ///   反向依赖宿主的消息类型。
-pub fn view<'a, Message: Clone + 'a>(
+pub fn view<'a, Message: Clone + 'a + 'static>(
     theme: &'a AppTheme,
     button_layout: &WindowButtonLayout,
     map_window_control: Option<&'a dyn Fn(WindowControl) -> Message>,
     leading: Vec<Element<'a, Message>>,
     trailing: Vec<Element<'a, Message>>,
-    on_drag: impl Fn() -> Message + 'a,
-    on_double_click: impl Fn() -> Message + 'a,
+    // 拖拽/双击是「占据顶栏那一条」的行为，由 sidebar::view 就地构造消息。
+    // iced 的 Widget 拿不到 Window，窗口操作只能由 App 的 update 执行 ——
+    // 这与 gpui 的 drag_region(window.zoom_window()) 不同。
+    on_drag: Message,
+    on_double_click: Message,
 ) -> Element<'a, Message> {
     let padding = Padding {
         left: aa_ui_iced::CAPTION_GROUP_PADDING,
@@ -55,9 +58,11 @@ pub fn view<'a, Message: Clone + 'a>(
     }
 
     // 侧栏占据窗口最上面那一条，复用与 TitleBar 相同的拖拽/双击行为。
+    let drag = || on_drag.clone();
+    let double_click = || on_double_click.clone();
     aa_ui_iced::title_bar_behavior(
         header,
-        Some(&on_drag as &dyn Fn() -> Message),
-        Some(&on_double_click as &dyn Fn() -> Message),
+        Some(&drag as &dyn Fn() -> Message),
+        Some(&double_click as &dyn Fn() -> Message),
     )
 }
