@@ -53,6 +53,14 @@ impl Default for State {
 }
 
 impl State {
+    /// 从空状态按钮进入时预选提供商类型。
+    pub fn with_kind(kind: ProviderKind) -> Self {
+        Self {
+            kind,
+            ..Self::default()
+        }
+    }
+
     /// 表单 → 持久化配置；解析失败时把错误留在 `error` 字段里。
     pub fn config(&self) -> Result<ProviderConfig, String> {
         let config = match self.kind {

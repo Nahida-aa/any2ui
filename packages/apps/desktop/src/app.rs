@@ -283,6 +283,10 @@ impl App {
                 self.add_dialog = Some(add_dialog::State::default());
                 Task::none()
             }
+            S::AddProviderKind(kind) => {
+                self.add_dialog = Some(add_dialog::State::with_kind(kind));
+                Task::none()
+            }
             S::Select(id) => self.select_provider(id),
             S::Remove(id) => self.remove_provider(id),
             S::DragWindow => Task::done(Message::DragWindow),

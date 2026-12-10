@@ -4,10 +4,10 @@
 use aa_icons::IconName;
 use aa_theme_iced::Theme as AppTheme;
 use aa_ui_iced::{
-    Divider, IconButton, IconButtonStyle, IconSize, Scrollable, Sidebar, WindowButtonLayout,
-    WindowControl,
+    Divider, EmptyState, IconButton, IconButtonStyle, IconSize, Scrollable, Sidebar,
+    WindowButtonLayout, WindowControl,
 };
-use any2ui_contracts::ProviderId;
+use any2ui_contracts::{ProviderId, ProviderKind};
 use iced::widget::{Widget, button, column, container, row, text};
 use iced::{Element, Length};
 
@@ -30,6 +30,7 @@ pub struct Entry {
 pub enum Message {
     Toggle,
     AddProvider,
+    AddProviderKind(ProviderKind),
     Select(ProviderId),
     Remove(ProviderId),
     DragWindow,
@@ -86,44 +87,46 @@ pub fn view<'a>(
         .color(colors.border)
         .into_element::<Message>(theme);
 
-    let mut rows: Vec<Element<'a, Message>> = Vec::new();
-    if entries.is_empty() {
-        rows.push(
-            text("还没有提供商，点右上角 + 添加")
-                .size(12)
-                .color(colors.text_muted)
+    let body: Element<'a, Message> = if entries.is_empty() {
+        // 与 aacode 的线程侧栏一致：空状态整体上下左右居中，文案 + 按钮。
+        // any2ui 正好有两种提供商类型，就用两个按钮分别预选弹窗类型。
+        EmptyState::new("还没有提供商。添加一个 MCP server 或 justfile，把散落的工具集中到这里。")
+            .action("MCP Server", Message::AddProviderKind(ProviderKind::Mcp))
+            .action("justfile", Message::AddProviderKind(ProviderKind::Justfile))
+            .into_element(theme)
+    } else {
+        let mut rows: Vec<Element<'a, Message>> = Vec::new();
+        for entry in entries {
+            rows.push(
+                row![
+                    button(
+                        column![
+                            text(entry.name.clone()).size(14).color(if entry.selected {
+                                colors.text_accent
+                            } else {
+                                colors.text
+                            }),
+                            text(format!("{} · {}", entry.kind, entry.status))
+                                .size(11)
+                                .color(colors.text_muted),
+                        ]
+                        .spacing(2)
+                    )
+                    .on_press(Message::Select(entry.id.clone()))
+                    .width(iced::Length::Fill)
+                    .padding([8, 10]),
+                    button(text("×").size(14).color(colors.text_muted))
+                        .on_press(Message::Remove(entry.id.clone()))
+                        .padding([6, 10]),
+                ]
+                .spacing(2)
                 .boxed(),
-        );
-    }
-    for entry in entries {
-        rows.push(
-            row![
-                button(
-                    column![
-                        text(entry.name.clone()).size(14).color(if entry.selected {
-                            colors.text_accent
-                        } else {
-                            colors.text
-                        }),
-                        text(format!("{} · {}", entry.kind, entry.status))
-                            .size(11)
-                            .color(colors.text_muted),
-                    ]
-                    .spacing(2)
-                )
-                .on_press(Message::Select(entry.id.clone()))
-                .width(iced::Length::Fill)
-                .padding([8, 10]),
-                button(text("×").size(14).color(colors.text_muted))
-                    .on_press(Message::Remove(entry.id.clone()))
-                    .padding([6, 10]),
-            ]
-            .spacing(2)
-            .boxed(),
-        );
-    }
-
-    let body = Scrollable::new(column(rows).boxed()).into_element(theme);
+            );
+        }
+        Scrollable::new(column(rows).boxed())
+            .into_element(theme)
+            .boxed()
+    };
 
     // 侧栏占满窗口全高（含 header），背景贯穿；默认与标题栏同色，
     // 让侧栏 header 和主区标题栏看起来是一条连续的顶栏。
