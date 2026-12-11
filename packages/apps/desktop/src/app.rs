@@ -760,7 +760,7 @@ impl App {
         }
 
         Scrollable::new(column(rows).boxed())
-            .into_element(&self.theme)
+            .view(&self.theme)
             .boxed()
     }
 }

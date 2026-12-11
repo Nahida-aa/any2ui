@@ -128,7 +128,7 @@ pub fn view<'a>(
             );
         }
         Scrollable::new(column(rows).boxed())
-            .into_element(theme)
+            .view(theme)
             .boxed()
     };
 
