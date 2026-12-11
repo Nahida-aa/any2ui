@@ -150,6 +150,8 @@ impl App {
         Subscription::batch([
             chrome::subscription(),
             window::close_events().map(Message::WindowClosed),
+            // devtools 窗口打开时定时重新采集元素树，实时反映 UI 变化。
+            devtools::subscription(self.devtools_window.is_some()).map(Message::Devtools),
         ])
     }
 
