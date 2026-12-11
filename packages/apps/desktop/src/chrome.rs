@@ -20,10 +20,10 @@ pub enum Message {
     SidebarResizeStart(SidebarSide),
     SidebarResetWidth(SidebarSide),
     CursorMoved(Point, window::Id),
-    MouseUp,
-    Resized(Size),
+    MouseUp(window::Id),
+    Resized(Size, window::Id),
     /// F12：切换开发者工具面板（显式接入）。
-    ToggleDevtools,
+    ToggleDevtools(window::Id),
 }
 
 pub fn subscription() -> iced::Subscription<crate::app::Message> {
@@ -39,12 +39,12 @@ pub fn on_event(
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
             Message::CursorMoved(position, window_id)
         }
-        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) => Message::MouseUp,
-        iced::Event::Window(iced::window::Event::Resized(size)) => Message::Resized(size),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) => Message::MouseUp(window_id),
+        iced::Event::Window(iced::window::Event::Resized(size)) => Message::Resized(size, window_id),
         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             key: iced::keyboard::Key::Named(iced::keyboard::key::Named::F12),
             ..
-        }) => Message::ToggleDevtools,
+        }) => Message::ToggleDevtools(window_id),
         _ => return None,
     };
     Some(crate::app::Message::Chrome(message))
@@ -85,15 +85,5 @@ pub fn view_handles<'a, M: Clone + 'a>(
     }
 
     layers.boxed()
-}
-
-/// 窗口动作都要 id，异步问一次再串上（iced 没有主窗口常量）。
-pub fn window_task<T: Send + 'static>(
-    action: impl Fn(window::Id) -> Task<T> + Send + 'static,
-) -> Task<T> {
-    window::latest().then(move |id| match id {
-        Some(id) => action(id),
-        None => Task::none(),
-    })
 }
 

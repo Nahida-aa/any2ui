@@ -41,9 +41,10 @@ pub struct App {
     add_dialog: Option<add_dialog::State>,
     call: Option<CallState>,
     toast: Option<Toast<Message>>,
-    /// 开发者工具（F12 显式接入）。
+    /// 开发者工具（F12 显式接入，独立窗口）。
     devtools: devtools::State,
-    devtools_open: bool,
+    /// devtools 独立窗口的 id；`None` 表示未打开。
+    devtools_window: Option<window::Id>,
     theme: Theme,
 }
 
@@ -54,6 +55,9 @@ pub enum Message {
     DragWindow,
     DragWindowReady(Option<window::Id>),
     WindowIdReady(Option<window::Id>),
+    MainWindowOpened(window::Id),
+    DevtoolsWindowOpened(window::Id),
+    WindowClosed(window::Id),
     Resize(window::Direction),
     ToggleMaximize,
     WindowControl(WindowControl),
@@ -108,7 +112,15 @@ impl App {
 
         let selected = catalog.providers.keys().next().cloned();
         let mut tasks = tasks;
-        tasks.push(window::latest().map(Message::WindowIdReady));
+        // daemon 模式下必须显式创建主窗口；window::open 立即返回预留 id，
+        // 直接用它作为主窗口 id（不再依赖 window::latest() 异步回填）。
+        let (main_window_id, open_main) = window::open(window::Settings {
+            size: iced::Size::new(1100.0, 760.0),
+            // 自绘标题栏（aa_ui_iced::TitleBar）需要 CSD。
+            decorations: false,
+            ..Default::default()
+        });
+        tasks.push(open_main.map(Message::MainWindowOpened));
         (
             Self {
                 store,
@@ -121,46 +133,90 @@ impl App {
                     sidebar::EmptySidebar,
                 ),
                 chrome: chrome::State::default(),
-                window_id: None,
+                window_id: Some(main_window_id),
                 button_layout: WindowButtonLayout::read_from_system(),
                 add_dialog: None,
                 call: None,
                 toast: None,
                 devtools: devtools::State::default(),
-                devtools_open: false,
+                devtools_window: None,
                 theme: Theme::dark(),
             },
             Task::batch(tasks),
         )
     }
 
-    pub fn subscription(_: &Self) -> Subscription<Message> {
-        chrome::subscription()
+    pub fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch([
+            chrome::subscription(),
+            window::close_events().map(Message::WindowClosed),
+        ])
+    }
+
+    /// daemon 要求按窗口给标题。
+    pub fn title(&self, window_id: window::Id) -> String {
+        if self.devtools_window == Some(window_id) {
+            "any2ui DevTools".into()
+        } else {
+            "any2ui".into()
+        }
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Chrome(message) => self.update_chrome(message),
             Message::Sidebar(message) => self.update_sidebar(message),
-            Message::DragWindow => window::latest().map(Message::DragWindowReady),
+            Message::DragWindow => match self.window_id {
+                Some(id) => window::drag(id),
+                None => Task::none(),
+            },
             Message::DragWindowReady(id) => {
                 self.chrome.pending_drag = id;
                 Task::none()
             }
             Message::WindowIdReady(id) => {
-                self.window_id = id;
+                // 兼容旧引导：仅在主窗口 id 尚未确定时兜底。
+                if self.window_id.is_none() {
+                    self.window_id = id;
+                }
                 Task::none()
+            }
+            Message::MainWindowOpened(id) => {
+                self.window_id = Some(id);
+                Task::none()
+            }
+            Message::DevtoolsWindowOpened(id) => {
+                self.devtools_window = Some(id);
+                devtools::capture().map(|e| Message::Devtools(devtools::Message::SnapshotReady(e)))
+            }
+            Message::WindowClosed(id) => {
+                if self.devtools_window == Some(id) {
+                    self.devtools_window = None;
+                    let _ = devtools::update(&mut self.devtools, devtools::Message::Close);
+                    Task::none()
+                } else if self.window_id == Some(id) {
+                    // daemon 不会在所有窗口关闭时自动退出。
+                    iced::exit()
+                } else {
+                    Task::none()
+                }
             }
             Message::Resize(direction) => match self.window_id {
                 Some(id) => resize_task(id, direction),
                 None => Task::none(),
             },
-            Message::ToggleMaximize => chrome::window_task(window::toggle_maximize),
-            Message::WindowControl(control) => chrome::window_task(move |id| match control {
-                WindowControl::Minimize => window::minimize(id, true),
-                WindowControl::Maximize => window::toggle_maximize(id),
-                WindowControl::Close => window::close(id),
-            }),
+            Message::ToggleMaximize => match self.window_id {
+                Some(id) => window::toggle_maximize(id),
+                None => Task::none(),
+            },
+            Message::WindowControl(control) => match self.window_id {
+                Some(id) => match control {
+                    WindowControl::Minimize => window::minimize(id, true),
+                    WindowControl::Maximize => window::toggle_maximize(id),
+                    WindowControl::Close => window::close(id),
+                },
+                None => Task::none(),
+            },
             Message::AddDialog(message) => self.update_add_dialog(message),
             Message::ProviderReady(id, result) => {
                 match result {
@@ -274,9 +330,20 @@ impl App {
                 Task::none()
             }
             M::CursorMoved(position, id) => {
+                // 只认主窗口事件；devtools 窗口自己的鼠标移动不应影响侧栏/拖拽。
+                if Some(id) != self.window_id {
+                    return Task::none();
+                }
                 self.chrome.last_cursor = Some(position);
+                // 拾取模式下把主窗口坐标转发给 devtools，驱动 capture + hit_test。
+                let pick_task = if self.devtools.picking {
+                    devtools::update(&mut self.devtools, devtools::Message::PickMove(position))
+                        .map(Message::Devtools)
+                } else {
+                    Task::none()
+                };
                 if let Some(drag_window) = self.chrome.pending_drag.take() {
-                    return window::drag(drag_window);
+                    return Task::batch([window::drag(drag_window), pick_task]);
                 }
                 if let Some(side) = self.chrome.resizing_sidebar {
                     let width = match side {
@@ -285,28 +352,41 @@ impl App {
                     };
                     self.workspace.set_sidebar_width(side, Some(width));
                 }
-                let _ = id;
-                Task::none()
+                pick_task
             }
-            M::MouseUp => {
+            M::MouseUp(id) => {
+                if Some(id) != self.window_id {
+                    return Task::none();
+                }
                 self.chrome.resizing_sidebar = None;
                 self.chrome.pending_drag = None;
                 Task::none()
             }
-            M::Resized(size) => {
+            M::Resized(size, id) => {
+                if Some(id) != self.window_id {
+                    return Task::none();
+                }
                 self.chrome.viewport = size;
                 Task::none()
             }
-            M::ToggleDevtools => {
-                self.devtools_open = !self.devtools_open;
-                if self.devtools_open {
-                    // 打开时采集一次快照（此时上一帧的 widget 树仍在）。
-                    devtools::capture().map(|elements| {
-                        Message::Devtools(devtools::Message::SnapshotReady(elements))
-                    })
-                } else {
-                    let _ = devtools::update(&mut self.devtools, devtools::Message::Close);
-                    Task::none()
+            M::ToggleDevtools(id) => {
+                // F12 只在主窗口触发。
+                if Some(id) != self.window_id {
+                    return Task::none();
+                }
+                match self.devtools_window {
+                    Some(id) => window::close(id),
+                    None => {
+                        let (id, open) = window::open(window::Settings {
+                            size: iced::Size::new(340.0, 760.0),
+                            // 独立窗口用系统装饰，不需要自绘标题栏/resize 热区。
+                            decorations: true,
+                            resizable: true,
+                            ..Default::default()
+                        });
+                        self.devtools_window = Some(id);
+                        open.map(Message::DevtoolsWindowOpened)
+                    }
                 }
             }
         }
@@ -453,7 +533,13 @@ impl App {
             .collect()
     }
 
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, window_id: window::Id) -> Element<'_, Message> {
+        // devtools 独立窗口：只渲染 Elements 面板；用 window_view 包一层
+        // NoInspect，让 capture() 不会把面板自身元素采进列表。
+        if self.devtools_window == Some(window_id) {
+            return devtools::window_view(&self.devtools, &self.theme).map(Message::Devtools).boxed();
+        }
+
         let colors = self.theme.colors();
 
         // 侧边栏关闭时，切换按钮回到标题栏；打开时由 sidebar header 画。
@@ -547,14 +633,8 @@ impl App {
             )
             .boxed(),
         );
-        // 开发者工具（F12）：面板叠在浮层之上；overlay 在最上层（拾取模式下
-        // 吞掉所有鼠标事件，因此放到 resize_border 之上）。
-        if self.devtools_open {
-            layers.push(
-                devtools::elements_panel(&self.devtools, &self.theme).map(Message::Devtools).boxed(),
-            );
-        }
-        if self.devtools_open || self.devtools.selected.is_some() {
+        // 开发者工具：面板在独立窗口；主窗口只保留高亮 overlay（拾取模式下吞鼠标）。
+        if self.devtools_window.is_some() || self.devtools.selected.is_some() {
             layers.push(devtools::overlay(&self.devtools).map(Message::Devtools).boxed());
         }
 

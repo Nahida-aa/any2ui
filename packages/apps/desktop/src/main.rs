@@ -5,15 +5,14 @@ mod sidebar;
 mod sidebar_header;
 
 fn main() -> iced::Result {
-    iced::application(app::App::boot, app::App::update, app::App::view)
-        .title("any2ui")
-        .theme(|_: &app::App| iced::Theme::CatppuccinMacchiato)
+    // daemon 支持多窗口（开发者工具是独立窗口）；application 只能单窗口。
+    iced::daemon(app::App::boot, app::App::update, app::App::view)
+        .title(app::App::title)
+        .theme(theme)
         .subscription(app::App::subscription)
-        .window(iced::window::Settings {
-            size: iced::Size::new(1100.0, 760.0),
-            // 自绘标题栏（aa_ui_iced::TitleBar）需要 CSD。
-            decorations: false,
-            ..Default::default()
-        })
         .run()
+}
+
+fn theme(_: &app::App, _: iced::window::Id) -> iced::Theme {
+    iced::Theme::CatppuccinMacchiato
 }
