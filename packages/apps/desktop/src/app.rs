@@ -373,20 +373,20 @@ impl App {
                 if Some(id) != self.window_id {
                     return Task::none();
                 }
-                match self.devtools_window {
-                    Some(id) => window::close(id),
-                    None => {
-                        let (id, open) = window::open(window::Settings {
-                            size: iced::Size::new(800.0, 760.0),
-                            // 独立窗口用系统装饰，不需要自绘标题栏/resize 热区。
-                            decorations: true,
-                            resizable: true,
-                            ..Default::default()
-                        });
-                        self.devtools_window = Some(id);
-                        open.map(Message::DevtoolsWindowOpened)
-                    }
+                // 只负责打开：关闭交给独立窗口的系统按钮（F12 不再切换）。
+                if self.devtools_window.is_some() {
+                    return Task::none();
                 }
+                let (id, open) = window::open(window::Settings {
+                    // 宽 > 高，横竖比接近 Chrome DevTools 的停靠形态。
+                    size: iced::Size::new(1000.0, 700.0),
+                    // 独立窗口用系统装饰，不需要自绘标题栏/resize 热区。
+                    decorations: true,
+                    resizable: true,
+                    ..Default::default()
+                });
+                self.devtools_window = Some(id);
+                open.map(Message::DevtoolsWindowOpened)
             }
         }
     }
