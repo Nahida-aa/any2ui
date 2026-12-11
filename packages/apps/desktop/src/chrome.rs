@@ -22,6 +22,8 @@ pub enum Message {
     CursorMoved(Point, window::Id),
     MouseUp,
     Resized(Size),
+    /// F12：切换开发者工具面板（显式接入）。
+    ToggleDevtools,
 }
 
 pub fn subscription() -> iced::Subscription<crate::app::Message> {
@@ -39,6 +41,10 @@ pub fn on_event(
         }
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(_)) => Message::MouseUp,
         iced::Event::Window(iced::window::Event::Resized(size)) => Message::Resized(size),
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::F12),
+            ..
+        }) => Message::ToggleDevtools,
         _ => return None,
     };
     Some(crate::app::Message::Chrome(message))

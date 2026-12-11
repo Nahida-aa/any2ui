@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "aa_iced_devtools"
+version = "0.1.0"
+dependencies = [
+ "aa_theme_iced",
+ "aa_ui_iced",
+ "iced",
+]
+
+[[package]]
 name = "aa_icons"
 version = "0.1.0"
 dependencies = [
@@ -145,6 +154,7 @@ dependencies = [
 name = "any2ui"
 version = "0.1.0"
 dependencies = [
+ "aa_iced_devtools",
  "aa_icons",
  "aa_theme_iced",
  "aa_ui_iced",
@@ -1852,7 +1862,16 @@ dependencies = [
  "bytes",
  "iced_core",
  "iced_futures",
+ "iced_selector",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "iced_selector"
+version = "0.15.0-dev"
+source = "git+ssh://git@github.com/iced-rs/iced.git?rev=98bd48fe0#98bd48fe011efc0ec5819fee0fa7673a7169ff11"
+dependencies = [
+ "iced_core",
 ]
 
 [[package]]

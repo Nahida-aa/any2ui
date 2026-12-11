@@ -16,9 +16,10 @@ publish = false
 
 [workspace.dependencies]
 # 与 aa-stack / aacode 锁同一个 iced rev，保证 Element / Theme 类型互通。
-iced = { git = "ssh://git@github.com/iced-rs/iced.git", rev = "98bd48fe0", features = ["advanced", "tokio", "image", "svg"] }
+iced = { git = "ssh://git@github.com/iced-rs/iced.git", rev = "98bd48fe0", features = ["advanced", "tokio", "image", "svg", "selector"] }
 aa_theme_iced = { path = "/home/aa/repos/lib_ls/aa-stack/packages/theme/aa_theme_iced" }
 aa_ui_iced = { path = "/home/aa/repos/lib_ls/aa-stack/packages/ui/aa_ui_iced" }
+aa_iced_devtools = { path = "/home/aa/repos/lib_ls/aa-stack/packages/devtools/aa_iced_devtools" }
 aa_icons = { path = "/home/aa/repos/lib_ls/aa-stack/packages/ui/icons" }
 
 any2ui_contracts = { path = "packages/contracts" }

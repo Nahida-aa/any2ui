@@ -10,6 +10,7 @@ use aa_ui_iced::{
     Button, IconButton, IconSize, MultiWorkspace, Scrollable, SidebarSide, Toast,
     WindowButtonLayout, WindowControl, resize_border, resize_task, toast_layer,
 };
+use aa_iced_devtools::{self as devtools};
 use any2ui_contracts::{ProviderConfig, ProviderId, ProviderStatus, ToolInfo, ToolResult};
 use any2ui_providers::{ProviderRuntime, connect};
 use any2ui_storage::{ProviderCatalog, Store};
@@ -40,6 +41,9 @@ pub struct App {
     add_dialog: Option<add_dialog::State>,
     call: Option<CallState>,
     toast: Option<Toast<Message>>,
+    /// 开发者工具（F12 显式接入）。
+    devtools: devtools::State,
+    devtools_open: bool,
     theme: Theme,
 }
 
@@ -62,6 +66,7 @@ pub enum Message {
     ToolCalled(Result<ToolResult, String>),
     DismissToast,
     CopyToast(String),
+    Devtools(devtools::Message),
     Noop,
 }
 
@@ -121,6 +126,8 @@ impl App {
                 add_dialog: None,
                 call: None,
                 toast: None,
+                devtools: devtools::State::default(),
+                devtools_open: false,
                 theme: Theme::dark(),
             },
             Task::batch(tasks),
@@ -243,6 +250,9 @@ impl App {
                 Task::none()
             }
             Message::CopyToast(value) => iced::clipboard::write(value).map(|_| Message::Noop),
+            Message::Devtools(message) => {
+                devtools::update(&mut self.devtools, message).map(Message::Devtools)
+            }
             Message::Noop => Task::none(),
         }
     }
@@ -286,6 +296,18 @@ impl App {
             M::Resized(size) => {
                 self.chrome.viewport = size;
                 Task::none()
+            }
+            M::ToggleDevtools => {
+                self.devtools_open = !self.devtools_open;
+                if self.devtools_open {
+                    // 打开时采集一次快照（此时上一帧的 widget 树仍在）。
+                    devtools::capture().map(|elements| {
+                        Message::Devtools(devtools::Message::SnapshotReady(elements))
+                    })
+                } else {
+                    let _ = devtools::update(&mut self.devtools, devtools::Message::Close);
+                    Task::none()
+                }
             }
         }
     }
@@ -525,6 +547,17 @@ impl App {
             )
             .boxed(),
         );
+        // 开发者工具（F12）：面板叠在浮层之上；overlay 在最上层（拾取模式下
+        // 吞掉所有鼠标事件，因此放到 resize_border 之上）。
+        if self.devtools_open {
+            layers.push(
+                devtools::elements_panel(&self.devtools, &self.theme).map(Message::Devtools).boxed(),
+            );
+        }
+        if self.devtools_open || self.devtools.selected.is_some() {
+            layers.push(devtools::overlay(&self.devtools).map(Message::Devtools).boxed());
+        }
+
         // 最上层：自绘窗口边/角缩放热区，保证任何浮层都不会挡住边框。
         if let Some(window_id) = self.window_id {
             layers.push(resize_border(window_id, |_, dir| Message::Resize(dir)).boxed());

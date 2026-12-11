@@ -12,6 +12,7 @@ any2ui_storage.workspace = true
 iced.workspace = true
 aa_theme_iced.workspace = true
 aa_ui_iced.workspace = true
+aa_iced_devtools.workspace = true
 aa_icons.workspace = true
 rfd.workspace = true
 serde_json.workspace = true
