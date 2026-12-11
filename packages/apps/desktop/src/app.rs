@@ -539,7 +539,7 @@ impl App {
         // devtools 独立窗口：只渲染 Elements 面板；用 window_view 包一层
         // NoInspect，让 capture() 不会把面板自身元素采进列表。
         if self.devtools_window == Some(window_id) {
-            return devtools::window_view(&self.devtools, &self.theme).map(Message::Devtools).boxed();
+            return devtools::window_view(&self.devtools, &self.theme).boxed().map(Message::Devtools).boxed();
         }
 
         let colors = self.theme.colors();
@@ -637,7 +637,7 @@ impl App {
         );
         // 开发者工具：面板在独立窗口；主窗口只保留高亮 overlay（拾取模式下吞鼠标）。
         if self.devtools_window.is_some() || self.devtools.selected.is_some() {
-            layers.push(devtools::overlay(&self.devtools).map(Message::Devtools).boxed());
+            layers.push(devtools::overlay(&self.devtools).boxed().map(Message::Devtools).boxed());
         }
 
         // 最上层：自绘窗口边/角缩放热区，保证任何浮层都不会挡住边框。
