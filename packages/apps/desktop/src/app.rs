@@ -34,6 +34,8 @@ pub struct App {
     selected: Option<ProviderId>,
     workspace: MultiWorkspace<sidebar::ProviderSidebar, sidebar::EmptySidebar>,
     chrome: chrome::State,
+    /// 主窗口 id（异步取一次），用于自绘边框的 resize 热区。
+    window_id: Option<window::Id>,
     button_layout: WindowButtonLayout,
     add_dialog: Option<add_dialog::State>,
     call: Option<CallState>,
@@ -47,6 +49,7 @@ pub enum Message {
     Sidebar(sidebar::Message),
     DragWindow,
     DragWindowReady(Option<window::Id>),
+    WindowIdReady(Option<window::Id>),
     ToggleMaximize,
     WindowControl(WindowControl),
     AddDialog(add_dialog::Message),
@@ -98,6 +101,8 @@ impl App {
             .collect();
 
         let selected = catalog.providers.keys().next().cloned();
+        let mut tasks = tasks;
+        tasks.push(window::latest().map(Message::WindowIdReady));
         (
             Self {
                 store,
@@ -110,6 +115,7 @@ impl App {
                     sidebar::EmptySidebar,
                 ),
                 chrome: chrome::State::default(),
+                window_id: None,
                 button_layout: WindowButtonLayout::read_from_system(),
                 add_dialog: None,
                 call: None,
@@ -131,6 +137,10 @@ impl App {
             Message::DragWindow => window::latest().map(Message::DragWindowReady),
             Message::DragWindowReady(id) => {
                 self.chrome.pending_drag = id;
+                Task::none()
+            }
+            Message::WindowIdReady(id) => {
+                self.window_id = id;
                 Task::none()
             }
             Message::ToggleMaximize => chrome::window_task(window::toggle_maximize),
@@ -272,6 +282,7 @@ impl App {
                 self.chrome.viewport = size;
                 Task::none()
             }
+            M::DragResize(id, direction) => window::drag_resize(id, direction),
         }
     }
 
@@ -510,6 +521,15 @@ impl App {
             )
             .boxed(),
         );
+        // 最上层：自绘窗口边/角缩放热区，保证任何浮层都不会挡住边框。
+        if let Some(window_id) = self.window_id {
+            layers.push(
+                chrome::view_resize_handles(window_id, |id, dir| {
+                    Message::Chrome(chrome::Message::DragResize(id, dir))
+                })
+                .boxed(),
+            );
+        }
 
         stack(layers)
             .width(Length::Fill)
