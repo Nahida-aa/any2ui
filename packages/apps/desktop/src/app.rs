@@ -8,7 +8,7 @@ use aa_icons::IconName;
 use aa_theme_iced::Theme;
 use aa_ui_iced::{
     Button, IconButton, IconSize, MultiWorkspace, Scrollable, SidebarSide, Toast,
-    WindowButtonLayout, WindowControl, toast_layer,
+    WindowButtonLayout, WindowControl, resize_border, resize_task, toast_layer,
 };
 use any2ui_contracts::{ProviderConfig, ProviderId, ProviderStatus, ToolInfo, ToolResult};
 use any2ui_providers::{ProviderRuntime, connect};
@@ -50,6 +50,7 @@ pub enum Message {
     DragWindow,
     DragWindowReady(Option<window::Id>),
     WindowIdReady(Option<window::Id>),
+    Resize(window::Direction),
     ToggleMaximize,
     WindowControl(WindowControl),
     AddDialog(add_dialog::Message),
@@ -143,6 +144,10 @@ impl App {
                 self.window_id = id;
                 Task::none()
             }
+            Message::Resize(direction) => match self.window_id {
+                Some(id) => resize_task(id, direction),
+                None => Task::none(),
+            },
             Message::ToggleMaximize => chrome::window_task(window::toggle_maximize),
             Message::WindowControl(control) => chrome::window_task(move |id| match control {
                 WindowControl::Minimize => window::minimize(id, true),
@@ -282,7 +287,6 @@ impl App {
                 self.chrome.viewport = size;
                 Task::none()
             }
-            M::DragResize(id, direction) => window::drag_resize(id, direction),
         }
     }
 
@@ -523,12 +527,7 @@ impl App {
         );
         // 最上层：自绘窗口边/角缩放热区，保证任何浮层都不会挡住边框。
         if let Some(window_id) = self.window_id {
-            layers.push(
-                chrome::view_resize_handles(window_id, |id, dir| {
-                    Message::Chrome(chrome::Message::DragResize(id, dir))
-                })
-                .boxed(),
-            );
+            layers.push(resize_border(window_id, |_, dir| Message::Resize(dir)).boxed());
         }
 
         stack(layers)
