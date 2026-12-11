@@ -759,7 +759,7 @@ impl App {
             }
         }
 
-        Scrollable::new(column(rows).boxed())
+        Scrollable::new(column(rows))
             .view(&self.theme)
             .boxed()
     }
