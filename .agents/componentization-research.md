@@ -76,3 +76,55 @@ COSMIC 用强 fork 的 iced + 自己的 `Widget` 实现（fork 里有 `Component
 - `MultiWorkspace::sidebar_views` 左右两侧消息类型不同，`&dyn Fn` 是必要的类型擦除。
 
 已在 `sidebar.rs` / `sidebar_header.rs` 用注释说明 `None` 的语义，不改签名。
+
+### 标题栏行为抽取：`title_bar_behavior`
+
+侧栏占据窗口顶栏那一条时，需要和 `TitleBar` 有相同拖拽/双击最大化行为。已在 aa_ui_iced 抽出
+[`components/title_bar_behavior.rs`](/home/aa/repos/lib_ls/aa-stack/packages/ui/aa_ui_iced/src/components/title_bar_behavior.rs)：
+`title_bar_behavior(content, Option<&dyn Fn()->Message>, Option<&dyn Fn()->Message>)`，就是原
+`TitleBar::view` 里的 `mouse_area` 包装；`TitleBar` 和 any2ui 的 `sidebar_header` 共用它。
+
+iced 的限制：**Widget 拿不到 `&mut Window`**，窗口操作只能由 App 的 `update` 返回 Task，
+所以必须层层传消息；这是架构限制，不是风格偏好。三个框架对比：
+- gpui（Ely）：`drag_region(id, window, cx)` 直接调 `window.zoom_window()`，零回调参数；
+- libcosmic：`header_bar().on_drag(Action::Drag).on_double_click(Action::Maximize)`，
+  由 `Cosmic<A>` wrapper 统一把 `Action` 翻译成 Task；
+- 原生 iced（我们）：只能由 `sidebar::view` 就地构造 `Message::DragWindow` /
+  `Message::WindowControl(Maximize)`，App 里映射成 `window::toggle_maximize`（切换语义）。
+
+`WindowControl::Maximize` 这个名字误导，但实际是 toggle，双击行为正确。
+
+## 菜单组件与浮层目录
+
+### Zed：`ContextMenu` 与 `PopoverMenu` 是正交组合，不是二选一
+
+两者并存于 `zed/crates/ui/src/components/`：
+- `context_menu.rs`（154KB）：**菜单的数据与交互**——条目、快捷键、子菜单、toggle 态、
+  DismissEvent、键盘导航；是 Entity，`ContextMenu::build(window, cx, |menu,..| ..)`。
+- `popover_menu.rs`（20KB）：**弹出壳**——trigger + `anchor/attach/offset` + 生命周期
+  （`PopoverMenuHandle<M>` 可 show/hide/toggle）；内容由泛型 `M` 决定。
+
+Zed 的真实用法是组合：`PopoverMenu::new("mode-selector").trigger(btn)
+.menu(|w,cx| ContextMenu::build(w,cx,..))`。右键菜单也是 `right_click_menu(...).menu(ContextMenu::build(..))`。
+判据：**ContextMenu = 内容模型；PopoverMenu / RightClickMenu = 宿主/定位元素**。
+
+### gpui-kit 与 Ely
+
+- gpui-kit：`crates/component/src/menu/` 下 `context_menu.rs` / `popup_menu.rs` /
+  `dropdown_menu.rs` / `menu_item.rs` / `app_menu_bar.rs`，拆分思路与 Zed 一致。
+- Ely：**没有 Zed 那种 context/popover 菜单拆分**（`menus/menu.rs` 是统一菜单模型），
+  但有 `overlays/popover.rs` —— 通用浮层壳，`Popover::new(id, label, FnOnce->AnyElement)`，
+  内容任意（可塞菜单），带 focus 接管/归还、outside click + Escape 关闭。
+  概念上等价于 Zed 的「PopoverMenu 壳 + 任意内容」，只是命名不同。
+
+### Ely 的 `overlays/` 目录：按浮层语义分类
+
+`ely-core/src/overlays/mod.rs` 导出：`Dialog` / `AlertDialog` / `ConfirmDialog` /
+`PromptDialog`（模态）、`Popover`、`FloatingToolbar` / `Peek`、`HoverCard`（悬停 500ms）、
+`Lightbox` / `Slide`、`Spotlight` / `Tour`（命令面板/引导）。
+判据是**浮层形态**（模态/悬停/聚焦/弹出），不是触发方式；菜单（`menus/`）不进 overlays，
+因为它是导航/操作结构，即使视觉上弹出。
+
+aa_ui_iced 目前把 dialog / context_menu / popover_menu / toast 都平铺在 `components/`，
+没有 overlays 分类。any2ui 现在用 `stack([base, handles, add_dialog, toast_layer])` 手管叠层，
+规模小够用；以后加右键菜单/确认对话框多了，可考虑在 aa_ui_iced 建 `overlays/` 统一收拢。

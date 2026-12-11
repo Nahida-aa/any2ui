@@ -1,14 +1,15 @@
 //! 「添加提供商」弹窗：先选类型（MCP / justfile），再填对应字段。
+//! 用 aa_ui_iced 的 `Dialog`（遮罩/居中外壳）+ `Modal`（内容骨架）搭成，
 //! 组件自带消息，宿主用 `Element::map(Message::AddDialog)` 提升即可。
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use aa_theme_iced::Theme;
-use aa_ui_iced::{Button, SettingsInputField};
+use aa_ui_iced::{Button, Dialog, Modal, ModalFooter, ModalHeader, Section, SettingsInputField};
 use any2ui_contracts::{ProviderConfig, ProviderKind};
-use iced::widget::{Widget, column, container, row, rule, text};
-use iced::{Element, Length};
+use iced::Element;
+use iced::widget::{Widget, column, row, text};
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -124,10 +125,10 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
     let colors = theme.colors();
 
     let kind_selector = row![
-        aa_ui_iced::Button::new("MCP", Some(Message::ChooseKind(ProviderKind::Mcp)))
+        Button::new("MCP", Some(Message::ChooseKind(ProviderKind::Mcp)))
             .selected(state.kind == ProviderKind::Mcp)
             .into_element(theme),
-        aa_ui_iced::Button::new(
+        Button::new(
             "justfile",
             Some(Message::ChooseKind(ProviderKind::Justfile))
         )
@@ -195,48 +196,26 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
         fields.push(text(error).color(colors.status.error).size(13).boxed());
     }
 
-    let footer = row![
-        Button::new("取消", Some(Message::Cancel)).into_element(theme),
-        Button::new("添加", Some(Message::Submit)).into_element(theme),
-    ]
-    .spacing(8);
+    let header = ModalHeader::new("添加提供商")
+        .description("把 MCP server 或 justfile 的能力接入统一工具面板")
+        .on_dismiss(Message::Cancel)
+        .into_element(theme);
 
-    let card = container(
-        column![
-            text("添加提供商").size(18).color(colors.text).boxed(),
-            rule::horizontal(1)
-                .style(move |_| iced::widget::rule::Style {
-                    color: colors.border,
-                    radius: 0.into(),
-                    fill_mode: iced::widget::rule::FillMode::Full,
-                    snap: true,
-                })
-                .boxed(),
-            column(fields).boxed(),
-            footer.boxed(),
-        ]
-        .spacing(14)
-        .padding(20),
-    )
-    .width(460)
-    .style(move |_| container::Style {
-        background: Some(colors.element_background.into()),
-        border: iced::Border {
-            color: colors.border,
-            width: 1.0,
-            radius: 8.0.into(),
-        },
-        ..Default::default()
-    });
+    let section = Section::new(column(fields).spacing(10).boxed()).into_element(theme);
 
-    container(card)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .center_x(Length::Fill)
-        .center_y(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55).into()),
-            ..Default::default()
-        })
-        .boxed()
+    let footer = ModalFooter::new()
+        .end(Button::new("取消", Some(Message::Cancel)).into_element(theme))
+        .end(Button::new("添加", Some(Message::Submit)).into_element(theme))
+        .into_element(theme);
+
+    let modal = Modal::new()
+        .header(header)
+        .section(section)
+        .footer(footer)
+        .into_element(theme);
+
+    // Dialog 外壳负责遮罩/居中/点击外部关闭；内容用 Modal 骨架。
+    Dialog::new(modal)
+        .on_close(Message::Cancel)
+        .into_element(theme)
 }
