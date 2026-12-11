@@ -158,6 +158,62 @@ any2ui 添加弹窗已改用 `Dialog + Modal`（commit `19097b7`）。
 借 `pinned`/`preview` 表达固定/临时 provider，`dirty` 表达配置未保存。
 不需要 Zed 的 `TabPosition` 边框拼接（除非追求 VS Code 无缝视觉）。
 
-**组件目录分类方向**：aa_ui_iced 已建 `overlays/`；下一步建 `navigation/`
-（tabs / sidebar / nav_bar / breadcrumb 等导航类组件），与 `components/`（普通控件）、
-`layouts/`（窗口壳）、`overlays/`（浮层）并列。Ely 正是这样按职责分一级目录。
+**组件目录分类方向**：aa_ui_iced 已建 `overlays/`、`navigation/`；
+与 `components/`（普通控件）、`layouts/`（窗口壳）并列。Ely 正是这样按职责分一级目录。
+
+已落地：aa-stack `4e01bb3` 把 Tabs 改成 Zed 式纯 `TabBar`（泛型 id + 三段式
+`start_child/end_child`，无 panel 绑定）；any2ui `72fe006` 类型切换改用
+`TabBar<ProviderKind, Message>`，消除 String 往返。
+
+### 交互 trait（commit aa-stack `862ba05`）
+
+aa_ui_iced 新增 `traits.rs`：`Selectable { selected(bool), is_selected() }` 与
+`Disableable { disabled(bool) }`。动机与 Zed `Toggleable` / Ely `Selectable` 相同：
+**统一调用方的写法**，让泛型代码能一致操作控件；不统一样式（各组件 render 自定）。
+已给 7 个组件实现 Selectable：Button / ListHeader / TreeViewItem / ContextMenuEntry /
+ThreadItem / ModelSelectorListItem / IconButton（原名 toggle_state，trait 统一为 selected，
+旧方法保留）。未做 Clickable（on_press/on_click/on_toggle 签名差异太大，收益不抵风险）。
+
+## ELYTerminal 侧栏 header 与 commands（仓库：/home/aa/repos/ui_ls/learn_ls/ELYTerminal）
+
+框架：gpui + Ely-GPUI-Components（`gpui-pre 0.3.16`）。注意 `src/explorer.rs`
+是 Windows 资源管理器集成，不是侧栏。
+
+- **header 本身没有 commands 按钮**：只有收起按钮（`IconButton PanelLeft`）、
+  `+` 新建会话（`IconButton Plus`）、profile chevron（`OverflowMenu`）。
+  容器是 Ely `ShellColumn.leading()/action()` —— 与我们的 `sidebar_header(leading, trailing)` 同构。
+- **commands 在 sessions 列底部 foot**（T244→T263 历史决策：窄侧栏下放 header 会挤掉加号）：
+  `IconButton(IconName::Keyboard)` 点击弹出 Ely `CommandPalette`；
+  foot = commands 按钮 + pinned 命令按钮 + snippet 按钮，可换行、最多半高、可滚动。
+- 背后是 `keymap::Command` 注册表（`{name,group,label,context,own,action}`），
+  驱动**面板 / pinned 按钮 / 快捷键 / 设置页**四处；点击 = `window.dispatch_action(command.action())`，
+  与按快捷键同一执行路径。`CommandPalette` 自带模糊搜索、分组、键帽、焦点陷阱、scrim。
+
+对 any2ui 的借鉴：
+1. header 保持精简（固定 2-3 按钮），可变数量操作放列底 foot 或右键菜单，别往 trailing 堆；
+2. 把 `Message::AddProvider` 等抽象成「命令描述」(id/title/icon/action)，
+   让 header 按钮 / 菜单 / 命令面板 / 快捷键共用（ELYT 最核心设计，我们暂小规模不引入）；
+3. 滚动区按钮键盘触发时若不在视区内先滚动到可见（`inside()`/`foot_drawn`）；
+4. ELYT AGENTS.md 明确 rejected「用不滚动的 OverflowMenu 做命令列表」——要用带滚动的 palette。
+
+## Zed 模态对话框的实际使用
+
+- `ui::Modal`（`zed/crates/ui/src/components/modal.rs`）是纯内容骨架（header/section/footer，
+  无遮罩/定位/宽度）。使用场景：`configure_context_server_modal.rs:1131`（MCP 配置向导，
+  最像我们的添加提供商）、`thread_import.rs:570`（导入线程）、
+  `keymap_editor.rs:3101`（快捷键编辑）、`disconnected_overlay.rs:183`（断线提示）。
+- **统一遮罩层 `workspace::ModalLayer`**（`zed/crates/workspace/src/modal_layer.rs`）：
+  遮罩、点击外部关闭、居中（`top_20 + items_center`）、`stop_propagation`、背景虚化
+  全在这里，`Modal` 完全不碰。挂在 `Workspace.modal_layer: Entity<ModalLayer>` 上
+  （非全局），作为窗口根布局最后 child（`multi_workspace.rs:2391`）。
+  这与 our `Dialog`（遮罩外壳）+ `Modal`（骨架）的分层**完全一致**。
+- **确认对话框是独立的 `AlertModal`**（`ui/src/components/notification/alert_modal.rs`），
+  不复用 Modal；自带 title + Cancel/OK，用在 workspace 信任对话框（`security_modal.rs:118`），
+  且用 `DismissDecision::Dismiss(false)` 阻止 Escape/点外部关闭，强制用户选一个动作。
+- dismissal 细节：`ModalLayer.hide_modal` 统一入口；Escape 是宿主把 `menu::Cancel`
+  转 `DismissEvent` 而非 layer 自己处理；关闭前 `on_before_dismiss -> DismissDecision`
+  可拦截/异步 Pending；关闭后恢复 `previous_focus_handle`；失焦也可关。
+- 对 any2ui 的借鉴：1) 遮罩/居中/点击外部/stop_propagation 只在 Dialog 一处写；
+  2) 补「关闭前钩子」（未保存拦 Escape）、记录 previous focus、Escape 与点外部走同一入口；
+  3) 简单确认可提供 `Dialog` 的 primary_action/dismiss_label 快捷构造；
+  4) 长表单用 `top_20` 偏上居中而非纯居中。

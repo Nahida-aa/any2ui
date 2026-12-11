@@ -25,6 +25,8 @@ pub enum Message {
     PickJustfile,
     JustfilePicked(Option<String>),
     Submit,
+    /// 遮罩/× 触发：未保存时不关闭（等价 Zed DismissDecision::Dismiss(false)）。
+    Dismiss,
     Cancel,
 }
 
@@ -62,6 +64,14 @@ impl State {
             kind,
             ..Self::default()
         }
+    }
+
+    /// 表单是否已填写（用于点遮罩/× 时拦截，避免误丢）。
+    pub fn is_dirty(&self) -> bool {
+        !self.name.trim().is_empty()
+            || !self.command.trim().is_empty()
+            || !self.args.trim().is_empty()
+            || !self.justfile.trim().is_empty()
     }
 
     /// 表单 → 持久化配置；解析失败时把错误留在 `error` 字段里。
@@ -118,6 +128,7 @@ impl State {
             Message::JustfilePicked(None)
             | Message::PickJustfile
             | Message::Submit
+            | Message::Dismiss
             | Message::Cancel => {}
         }
     }
@@ -193,7 +204,7 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
 
     let header = ModalHeader::new("添加提供商")
         .description("把 MCP server 或 justfile 的能力接入统一工具面板")
-        .on_dismiss(Message::Cancel)
+        .on_dismiss(Message::Dismiss)
         .into_element(theme);
 
     // 面板不由 TabBar 绑定：标签条在上，表单字段在下，切换时由 state.kind 决定渲染什么。
@@ -215,6 +226,6 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
 
     // Dialog 外壳负责遮罩/居中/点击外部关闭；内容用 Modal 骨架。
     Dialog::new(modal)
-        .on_close(Message::Cancel)
+        .on_close(Message::Dismiss)
         .into_element(theme)
 }

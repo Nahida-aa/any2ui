@@ -342,6 +342,19 @@ impl App {
         }
 
         match message {
+            add_dialog::Message::Dismiss => {
+                // Zed DismissDecision 同款：未保存的表单不允许被遮罩/× 误关。
+                if let Some(dialog) = &self.add_dialog {
+                    if dialog.is_dirty() {
+                        self.toast = Some(aa_ui_iced::Toast::new(
+                            "表单尚未保存，请点「取消」关闭".to_string(),
+                        ));
+                        return Task::none();
+                    }
+                }
+                self.add_dialog = None;
+                return Task::none();
+            }
             add_dialog::Message::Cancel => {
                 self.add_dialog = None;
                 return Task::none();
