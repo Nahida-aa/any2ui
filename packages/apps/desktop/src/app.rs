@@ -192,7 +192,6 @@ impl App {
             Message::WindowClosed(id) => {
                 if self.devtools_window == Some(id) {
                     self.devtools_window = None;
-                    let _ = devtools::update(&mut self.devtools, devtools::Message::Close);
                     Task::none()
                 } else if self.window_id == Some(id) {
                     // daemon 不会在所有窗口关闭时自动退出。
@@ -378,7 +377,7 @@ impl App {
                     Some(id) => window::close(id),
                     None => {
                         let (id, open) = window::open(window::Settings {
-                            size: iced::Size::new(340.0, 760.0),
+                            size: iced::Size::new(800.0, 760.0),
                             // 独立窗口用系统装饰，不需要自绘标题栏/resize 热区。
                             decorations: true,
                             resizable: true,
