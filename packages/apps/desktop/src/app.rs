@@ -535,11 +535,11 @@ impl App {
             .collect()
     }
 
-    pub fn view(&self, window_id: window::Id) -> Element<'_, Message> {
+    pub fn view(&self, window_id: window::Id) -> impl iced::widget::Widget<Message> + '_ {
         // devtools 独立窗口：只渲染 Elements 面板；用 window_view 包一层
         // NoInspect，让 capture() 不会把面板自身元素采进列表。
         if self.devtools_window == Some(window_id) {
-            return devtools::window_view(&self.devtools, &self.theme).map(Message::Devtools).boxed();
+            return stack![devtools::window_view(&self.devtools, &self.theme).map(Message::Devtools)];
         }
 
         let colors = self.theme.colors();
@@ -648,7 +648,6 @@ impl App {
         stack(layers)
             .width(Length::Fill)
             .height(Length::Fill)
-            .boxed()
     }
 
     fn main_view(&self) -> Element<'_, Message> {
