@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use aa_theme_iced::Theme;
-use aa_ui_iced::{Button, Dialog, Modal, ModalFooter, ModalHeader, Section, SettingsInputField};
+use aa_ui_iced::{
+    Button, Dialog, Modal, ModalFooter, ModalHeader, Section, SettingsInputField, Tab, Tabs,
+};
 use any2ui_contracts::{ProviderConfig, ProviderKind};
 use iced::Element;
 use iced::widget::{Widget, column, row, text};
@@ -124,22 +126,17 @@ impl State {
 pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
     let colors = theme.colors();
 
-    let kind_selector = row![
-        Button::new("MCP", Some(Message::ChooseKind(ProviderKind::Mcp)))
-            .selected(state.kind == ProviderKind::Mcp)
-            .into_element(theme),
-        Button::new(
-            "justfile",
-            Some(Message::ChooseKind(ProviderKind::Justfile))
-        )
-        .selected(state.kind == ProviderKind::Justfile)
-        .into_element(theme),
-    ]
-    .spacing(8);
+    // 类型选择本质是「两个 tab + 随类型切换的表单面板」，用 navigation::Tabs。
+    let kind_tabs = vec![
+        Tab::new(ProviderKind::Mcp.label(), ProviderKind::Mcp.label()),
+        Tab::new(
+            ProviderKind::Justfile.label(),
+            ProviderKind::Justfile.label(),
+        ),
+    ];
+    let selected_kind = state.kind.label().to_string();
 
     let mut fields: Vec<Element<'a, Message>> = vec![
-        text("类型").color(colors.text_muted).size(12).boxed(),
-        kind_selector.boxed(),
         text("名称").color(colors.text_muted).size(12).boxed(),
         SettingsInputField::new(&state.name, "例如: 内部工具箱", Message::NameChanged)
             .into_element(theme),
@@ -201,7 +198,18 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
         .on_dismiss(Message::Cancel)
         .into_element(theme);
 
-    let section = Section::new(column(fields).spacing(10).boxed()).into_element(theme);
+    // 表单字段作为 Tabs 的面板；切换 tab 时由父级（state.kind）重新渲染对应字段。
+    let panel = column(fields).spacing(10).boxed();
+    let tabs = Tabs::new(kind_tabs, selected_kind, panel, |id: String| {
+        let kind = if id == ProviderKind::Justfile.label() {
+            ProviderKind::Justfile
+        } else {
+            ProviderKind::Mcp
+        };
+        Message::ChooseKind(kind)
+    })
+    .into_element(theme);
+    let section = Section::new(tabs).into_element(theme);
 
     let footer = ModalFooter::new()
         .end(Button::new("取消", Some(Message::Cancel)).into_element(theme))

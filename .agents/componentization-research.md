@@ -125,6 +125,39 @@ Zed 的真实用法是组合：`PopoverMenu::new("mode-selector").trigger(btn)
 判据是**浮层形态**（模态/悬停/聚焦/弹出），不是触发方式；菜单（`menus/`）不进 overlays，
 因为它是导航/操作结构，即使视觉上弹出。
 
-aa_ui_iced 目前把 dialog / context_menu / popover_menu / toast 都平铺在 `components/`，
-没有 overlays 分类。any2ui 现在用 `stack([base, handles, add_dialog, toast_layer])` 手管叠层，
-规模小够用；以后加右键菜单/确认对话框多了，可考虑在 aa_ui_iced 建 `overlays/` 统一收拢。
+aa_ui_iced 已新建 `overlays/` 目录（commit aa-stack `b87f2a0`）：
+- `Modal` = Zed 同款内容骨架（header / sections / footer，不含遮罩）；
+- `Dialog` = Ely 同款外壳（遮罩 + 居中 + 点击外部关闭），内容可塞 Modal 或任意 Element。
+any2ui 添加弹窗已改用 `Dialog + Modal`（commit `19097b7`）。
+现有 context_menu / popover_menu / toast 仍在 `components/`，后续可逐步迁入 overlays/。
+
+## Tabs 组件调研
+
+### Zed：低层视觉组件 + 父级持有全部状态
+
+- `zed/crates/ui/src/components/tab.rs` + `tab_bar.rs`：纯展示组件（`RenderOnce`，无 State/Message）。
+  `Tab::toggle_state(bool)` 选中、`TabPosition::First/Middle/Last` 控制边框连续性、
+  `start_slot/end_slot` 放图标/关闭按钮；`TabBar` 三段式（start / 可滚动 tabs / end 固定按钮）。
+- 所有状态在 `zed/crates/workspace/src/pane.rs`：选中、关闭、拖拽排序（`.on_drag/.on_drop`）、
+  pinned 分行都由父级用 `cx.listener` 驱动。组件只提供视觉与交互钩子。
+
+### Ely：三套 tabs，按用途分层
+
+- `ely-core/src/shell/tabs.rs`：窗口级浏览器式标签页（`WindowTab {id,title,icon}`），
+  受控数据 + `Rc<dyn Fn>` 回调，拖拽重排用 `TabDrag {owner,from}` + owner 隔离。
+- `ely-core/src/navigation/editor_tabs.rs`：编辑器文档标签（VS Code 风格），
+  `EditorTab {dirty,pinned,preview,icon}`，dirty 圆点 hover 变关闭、中键关闭、
+  右键菜单、溢出菜单、选中自动滚入但保留手动滚动。
+- `ely-core/src/navigation/tabs.rs`：设置页/分区导航，滑动指示条 + 键盘导航，
+  无关闭/拖拽。
+
+### any2ui 的决策
+
+若将来多 provider 做 tabs，采用 Ely `EditorTabs` 的**受控数据形态**（iced MVU 天然契合）：
+组件只发 `TabSelected(id)/TabClosed(id)/TabReordered(from,to)` 消息，状态留 App；
+借 `pinned`/`preview` 表达固定/临时 provider，`dirty` 表达配置未保存。
+不需要 Zed 的 `TabPosition` 边框拼接（除非追求 VS Code 无缝视觉）。
+
+**组件目录分类方向**：aa_ui_iced 已建 `overlays/`；下一步建 `navigation/`
+（tabs / sidebar / nav_bar / breadcrumb 等导航类组件），与 `components/`（普通控件）、
+`layouts/`（窗口壳）、`overlays/`（浮层）并列。Ely 正是这样按职责分一级目录。
