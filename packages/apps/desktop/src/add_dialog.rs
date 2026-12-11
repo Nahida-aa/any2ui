@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use aa_theme_iced::Theme;
 use aa_ui_iced::{
-    Button, Dialog, Modal, ModalFooter, ModalHeader, Section, SettingsInputField, Tab, Tabs,
+    Button, Dialog, Modal, ModalFooter, ModalHeader, Section, SettingsInputField, Tab, TabBar,
 };
 use any2ui_contracts::{ProviderConfig, ProviderKind};
 use iced::Element;
@@ -126,15 +126,13 @@ impl State {
 pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
     let colors = theme.colors();
 
-    // 类型选择本质是「两个 tab + 随类型切换的表单面板」，用 navigation::Tabs。
+    // 类型选择本质是「两个 tab + 随类型切换的表单面板」。
+    // TabBar 是纯标签条（Zed 式），面板在下面由调用方自己放。
     let kind_tabs = vec![
-        Tab::new(ProviderKind::Mcp.label(), ProviderKind::Mcp.label()),
-        Tab::new(
-            ProviderKind::Justfile.label(),
-            ProviderKind::Justfile.label(),
-        ),
+        Tab::new(ProviderKind::Mcp, ProviderKind::Mcp.label()),
+        Tab::new(ProviderKind::Justfile, ProviderKind::Justfile.label()),
     ];
-    let selected_kind = state.kind.label().to_string();
+    let kind_bar = TabBar::new(kind_tabs, state.kind, Message::ChooseKind).into_element(theme);
 
     let mut fields: Vec<Element<'a, Message>> = vec![
         text("名称").color(colors.text_muted).size(12).boxed(),
@@ -198,18 +196,11 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
         .on_dismiss(Message::Cancel)
         .into_element(theme);
 
-    // 表单字段作为 Tabs 的面板；切换 tab 时由父级（state.kind）重新渲染对应字段。
-    let panel = column(fields).spacing(10).boxed();
-    let tabs = Tabs::new(kind_tabs, selected_kind, panel, |id: String| {
-        let kind = if id == ProviderKind::Justfile.label() {
-            ProviderKind::Justfile
-        } else {
-            ProviderKind::Mcp
-        };
-        Message::ChooseKind(kind)
-    })
-    .into_element(theme);
-    let section = Section::new(tabs).into_element(theme);
+    // 面板不由 TabBar 绑定：标签条在上，表单字段在下，切换时由 state.kind 决定渲染什么。
+    let section_body = column![kind_bar, column(fields).spacing(10)]
+        .spacing(12)
+        .boxed();
+    let section = Section::new(section_body).into_element(theme);
 
     let footer = ModalFooter::new()
         .end(Button::new("取消", Some(Message::Cancel)).into_element(theme))
