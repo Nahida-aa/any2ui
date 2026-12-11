@@ -189,6 +189,7 @@ impl App {
             }
             Message::DevtoolsWindowOpened(id) => {
                 self.devtools_window = Some(id);
+                self.devtools.window = Some(id);
                 devtools::capture().map(|e| Message::Devtools(devtools::Message::SnapshotReady(e)))
             }
             Message::WindowClosed(id) => {
