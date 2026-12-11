@@ -511,7 +511,10 @@ impl App {
             .boxed(),
         );
 
-        stack(layers).boxed()
+        stack(layers)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .boxed()
     }
 
     fn main_view(&self) -> Element<'_, Message> {
