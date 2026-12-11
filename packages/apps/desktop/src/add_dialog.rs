@@ -28,6 +28,8 @@ pub enum Message {
     /// 遮罩/× 触发：未保存时不关闭（等价 Zed DismissDecision::Dismiss(false)）。
     Dismiss,
     Cancel,
+    /// 对话框内容区点击吞事件用（宿主忽略）。
+    Noop,
 }
 
 #[derive(Clone, Debug)]
@@ -129,7 +131,8 @@ impl State {
             | Message::PickJustfile
             | Message::Submit
             | Message::Dismiss
-            | Message::Cancel => {}
+            | Message::Cancel
+            | Message::Noop => {}
         }
     }
 }
@@ -227,5 +230,6 @@ pub fn view<'a>(state: &'a State, theme: &'a Theme) -> Element<'a, Message> {
     // Dialog 外壳负责遮罩/居中/点击外部关闭；内容用 Modal 骨架。
     Dialog::new(modal)
         .on_close(Message::Dismiss)
+        .on_content_press(Message::Noop)
         .into_element(theme)
 }
